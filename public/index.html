@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hotdog Framework</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #0f172a;
+        color: #f8fafc;
+      }
+      .panel {
+        padding: 2rem;
+        border-radius: 16px;
+        background: linear-gradient(135deg, rgba(59, 130, 246, 0.2), rgba(14, 116, 144, 0.2));
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        max-width: 460px;
+        width: min(90vw, 460px);
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+      }
+      a {
+        color: #bfdbfe;
+      }
+      .log-card {
+        width: 100%;
+        background: rgba(15, 23, 42, 0.8);
+        border-radius: 12px;
+        padding: 1rem;
+        border: 1px solid rgba(148, 163, 184, 0.3);
+      }
+      .log-output {
+        max-height: 180px;
+        overflow: auto;
+        font-family: monospace;
+        display: flex;
+        flex-direction: column-reverse;
+        gap: 4px;
+        margin-top: 0.5rem;
+        color: #e0e7ff;
+      }
+      .log-controls {
+        display: flex;
+        justify-content: center;
+        gap: 0.4rem;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="panel">
+      <h1>Hotdog Framework</h1>
+      <p>Serving Bun-native APIs with middleware, lifecycle hooks, and real-time pipes.</p>
+      <p>
+        Hit
+        <a href="/api">/api</a>
+        to prove the API layer is still alive.
+      </p>
+      <section class="log-card">
+        <h2>Realtime</h2>
+        <div class="log-controls">
+          <input id="ws-message" type="text" placeholder="type message" />
+          <button id="ws-send" disabled>Send WS ping</button>
+          <button id="ws-send-message" disabled>Send message</button>
+        </div>
+        <div id="log" class="log-output"></div>
+      </section>
+    </div>
+    <script>
+      const logEl = document.getElementById("log");
+      const wsSendButton = document.getElementById("ws-send");
+      const wsSendMessageButton = document.getElementById("ws-send-message");
+      const wsMessageInput = document.getElementById("ws-message");
+
+      const appendLog = (source, message) => {
+        const row = document.createElement("div");
+        row.textContent = `${new Date().toLocaleTimeString()} [${source}] ${message}`;
+        logEl.prepend(row);
+      };
+
+      const sse = new EventSource("/api/sse");
+      sse.onmessage = (event) => appendLog("SSE", event.data);
+      sse.onerror = () => appendLog("SSE", "connection error");
+
+      let activeWs;
+
+      const initWebSocket = () => {
+        const protocol = location.protocol === "https:" ? "wss" : "ws";
+        activeWs = new WebSocket(`${protocol}://${location.host}/api/ws`);
+
+        activeWs.addEventListener("open", () => {
+          appendLog("WS", "connected");
+          wsSendButton.disabled = false;
+          wsSendMessageButton.disabled = false;
+        });
+        activeWs.addEventListener("message", (event) => appendLog("WS", `received ${event.data}`));
+        activeWs.addEventListener("close", () => {
+          appendLog("WS", "closed");
+          wsSendButton.disabled = true;
+          wsSendMessageButton.disabled = true;
+        });
+        activeWs.addEventListener("error", () => appendLog("WS", "error"));
+      };
+
+      wsSendButton.addEventListener("click", () => {
+        if (!activeWs) {
+          appendLog("WS", "socket not initialized");
+          return;
+        }
+        if (activeWs.readyState === WebSocket.OPEN) {
+          const payload = { ping: new Date().toISOString() };
+          activeWs.send(JSON.stringify(payload));
+          appendLog("WS", `sent ${JSON.stringify(payload)}`);
+        } else {
+          appendLog("WS", "socket not open");
+        }
+      });
+
+      wsSendMessageButton.addEventListener("click", () => {
+        if (!activeWs) {
+          appendLog("WS", "socket not initialized");
+          return;
+        }
+        if (activeWs.readyState !== WebSocket.OPEN) {
+          appendLog("WS", "socket not open");
+          return;
+        }
+
+        const message = wsMessageInput.value.trim();
+        if (!message) {
+          appendLog("WS", "no message provided");
+          return;
+        }
+
+        activeWs.send(message);
+        appendLog("WS", `sent message "${message}"`);
+      });
+
+      const checkWebSocketSupport = async () => {
+        try {
+          const response = await fetch("/api/ws/support");
+          if (!response.ok) {
+            throw new Error("not ok");
+          }
+          const result = await response.json();
+          if (!result.supported) {
+            wsSendButton.disabled = true;
+            appendLog("WS", "server does not support WebSockets");
+            return;
+          }
+          initWebSocket();
+        } catch {
+          appendLog("WS", "WebSocket support check failed");
+        }
+      };
+
+      checkWebSocketSupport();
+    </script>
+  </body>
+</html>
